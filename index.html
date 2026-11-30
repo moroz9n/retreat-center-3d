@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#18251d">
+<title>Ретритный центр 3D</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Manrope:wght@700;800&display=swap">
+<style>
+/* Layout: full-bleed 3D scene; title card top-left, control bar bottom, labels float over buildings */
+:root{
+  --bg:#DDE6EA; --panel:rgba(250,249,244,0.92); --fg:#1F2A1C; --muted:#56624E;
+  --accent:#3F5A2E; --accent-fg:#FFFFFF; --line:rgba(31,42,28,0.14); --chip:#EEF1E6;
+  --f-display:"Manrope",Inter,system-ui,sans-serif; --f-body:"Inter",system-ui,sans-serif;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#141A16; --panel:rgba(24,30,25,0.9); --fg:#EEF1E8; --muted:#A9B5A0;
+  --accent:#9CC27E; --accent-fg:#13200D; --line:rgba(238,241,232,0.16); --chip:#25302A; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#141A16; --panel:rgba(24,30,25,0.9); --fg:#EEF1E8; --muted:#A9B5A0;
+  --accent:#9CC27E; --accent-fg:#13200D; --line:rgba(238,241,232,0.16); --chip:#25302A; color-scheme:dark}
+html,body{height:100%}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);overflow:hidden;
+  padding-left:max(16px, env(safe-area-inset-left, 0px));padding-right:max(16px, env(safe-area-inset-right, 0px))}
+#scene{position:fixed;inset:0;display:block;touch-action:none}
+#scene canvas{display:block;width:100%;height:100%}
+.card{position:fixed;top:calc(16px + env(safe-area-inset-top, 0px));left:max(16px, env(safe-area-inset-left, 0px));
+  background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 18px;max-width:min(360px, calc(100vw - 32px));
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.card h1{margin:0;font:800 22px/1.15 var(--f-display);text-wrap:balance}
+.card p{margin:6px 0 0;font-size:13px;line-height:1.45;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 12px;margin-top:10px;font-size:12px;color:var(--fg)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+.bar{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom, 0px));
+  display:flex;flex-wrap:wrap;justify-content:center;gap:8px;align-items:center;
+  background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:8px;width:max-content;max-width:calc(100vw - 32px);
+  backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.group{display:flex;gap:4px;background:var(--chip);border-radius:10px;padding:3px;flex-wrap:wrap;justify-content:center}
+.bar button{font:600 13px var(--f-body);color:var(--fg);background:transparent;border:0;border-radius:8px;padding:9px 12px;min-height:40px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+.bar button[aria-pressed="true"]{background:var(--accent);color:var(--accent-fg)}
+.bar button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.bar button .dot{width:10px;height:10px;border-radius:50%;display:inline-block;border:1px solid rgba(0,0,0,0.25)}
+.hint{position:fixed;right:max(16px, env(safe-area-inset-right, 0px));top:calc(16px + env(safe-area-inset-top, 0px));
+  font-size:12px;color:var(--muted);background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;max-width:260px;line-height:1.4}
+.lbl{position:fixed;left:0;top:0;pointer-events:none;white-space:nowrap;font:600 11px var(--f-body);
+  color:#fff;background:rgba(20,26,18,0.72);padding:3px 7px;border-radius:8px;transform:translate(-50%,-100%);will-change:transform}
+.lbl.big{font-size:12px;background:rgba(63,90,46,0.88)}
+.lbl.tech{background:rgba(47,107,79,0.9)}
+.lbl.serv{background:rgba(79,89,101,0.9)}
+@media (max-width:640px){.hint{display:none}.card h1{font-size:18px}.legend{display:none}.card p{font-size:12px}}
+</style>
+<style id="mobile-improvements">
+/* Fixed metadata and robust fallback, works even if Telegram blocks remote JS. */
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0}
+[hidden]{display:none !important}
+.card,.hint,.bar{z-index:15}
+body:not(.three-ready) .bar,body:not(.three-ready) .hint{display:none!important}
+.card{max-height:min(65vh,460px);overflow-y:auto}
+.card summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;font:800 21px/1.2 var(--f-display);color:var(--fg)}
+.card summary::-webkit-details-marker{display:none}
+.card summary small{font:650 10px/1.2 var(--f-body);letter-spacing:.08em;text-transform:uppercase;white-space:nowrap;color:var(--muted)}
+.card summary::after{content:'+';font:700 19px/1 var(--f-body);color:var(--accent)}
+.card[open] summary::after{content:'−'}
+.card p{margin:10px 0 0}
+.aux{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center}
+.fallback{position:fixed;z-index:3;inset:0;display:flex;align-items:center;justify-content:center;padding:68px 16px 16px;background:radial-gradient(circle at 50% 40%,#293b31 0%,#141c17 85%);color:#eaf1e9}
+.fallback-content{display:flex;flex-direction:column;align-items:center;min-height:0;max-height:100%;width:min(650px,100%);height:100%;background:#dfebd7;border:1px solid #536e54;border-radius:20px;box-shadow:0 12px 50px #0005;overflow:hidden}
+.fallback-title{width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:12px 16px;color:#294b31;font-weight:800;font-size:15px}
+.fallback-kicker{background:#a5c78b;padding:4px 8px;border-radius:20px;font-size:11px;white-space:nowrap}
+.plan-svg{display:block;flex:1;min-height:0;width:100%;height:100%;object-fit:contain;touch-action:pan-y}
+.fallback-foot{flex-shrink:0;margin:0;padding:10px 14px;font-size:11px;line-height:1.45;color:#294e33;background:#cde0c2;width:100%}
+.touch-tip{display:none;position:fixed;top:76px;right:10px;z-index:14;background:rgba(28,38,28,.76);color:#fff;padding:6px 9px;border-radius:9px;font-size:11px;max-width:230px}
+#scene{z-index:0}
+@media (max-width:640px){
+ .card{top:max(9px, env(safe-area-inset-top,0px));left:10px;right:10px;max-width:none;width:auto;padding:10px 12px;border-radius:12px;max-height:55vh}
+ .card summary{font-size:16px}
+ .card summary small{font-size:9px}
+ .card p{font-size:12px;line-height:1.5}
+ .card .legend{display:flex;font-size:11px}
+ .hint{display:none}
+ .bar{left:10px;transform:none;right:10px;width:auto;max-width:none;bottom:max(9px, env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:5px;padding:6px;background:rgba(29,38,30,.94);border-radius:13px}
+ .bar .group{display:flex;flex-wrap:nowrap;justify-content:flex-start;align-items:center;min-width:0;width:max-content;background:transparent;padding:0;gap:4px}
+ .bar .group button{font-size:12px;min-height:38px;white-space:nowrap;padding:9px 10px;color:#eff4ed}
+ .bar .group button[aria-pressed="true"]{background:#a4c989;color:#142719}
+ .bar .group button:focus-visible{outline-color:#a4c989}
+ #views{max-width:100%;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}
+ #views::-webkit-scrollbar,.aux::-webkit-scrollbar{display:none}
+ .aux{display:flex;gap:7px;flex-wrap:nowrap;align-items:stretch;justify-content:flex-start;overflow-x:auto;scrollbar-width:none;touch-action:pan-x}
+ .aux .group{flex-shrink:0}
+ .fallback{padding:63px 10px 12px}
+ .fallback-content{border-radius:14px}
+ .fallback-title{font-size:12px;padding:9px 10px}
+ .fallback-kicker{font-size:10px}
+ .fallback-foot{font-size:10px;padding:9px 12px}
+ body.three-ready .touch-tip{display:block;max-width:180px;top:68px;font-size:10px}
+}
+@media (max-width:370px){.fallback-foot{font-size:9px}.bar .group button{font-size:11px;padding:8px}}
+</style>
+</head>
+<body>
+
+
+<div id="scene" aria-label="3D-модель ретритного центра" role="img"></div>
+<div id="fallback" class="fallback">
+  <div class="fallback-content">
+    <div class="fallback-title"><span>Генеральный план территории</span><span class="fallback-kicker">Схема 2D</span></div>
+    <svg class="plan-svg" viewBox="-25 -112 165 220" role="img" aria-label="Схема территории: домики, бани, юрты, шала, тропа тишины, парковка и объекты центра" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="earth" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#d9e8d2"/><stop offset="1" stop-color="#bfd5b3"/></linearGradient>
+<pattern id="pine" width="13" height="13" patternUnits="userSpaceOnUse"><circle cx="4" cy="4" r="1.3" fill="#648968" opacity=".55"/><circle cx="10" cy="9" r="1.8" fill="#759a70" opacity=".55"/></pattern>
+</defs>
+<rect x="-25" y="-112" width="165.00" height="220.00" rx="0" fill="url(#earth)" stroke="none" stroke-width=".25" />
+<rect x="-25" y="-112" width="165.00" height="220.00" rx="0" fill="url(#pine)" stroke="none" stroke-width=".25" />
+<rect x="-8" y="-36" width="96.00" height="102.00" rx="1" fill="#9cc88a" stroke="#486f4d" stroke-width=".9" />
+<rect x="38" y="66" width="4.00" height="74.00" rx="0.3" fill="#bfb6a3" stroke="none" stroke-width=".25" />
+<rect x="-16.5" y="89" width="216.00" height="3.50" rx="0.3" fill="#bfb6a3" stroke="none" stroke-width=".25" />
+<rect x="-16.5" y="-44" width="3.50" height="133.00" rx="0.3" fill="#bfb6a3" stroke="none" stroke-width=".25" />
+<rect x="-16.5" y="-44" width="113.00" height="3.50" rx="0.3" fill="#bfb6a3" stroke="none" stroke-width=".25" />
+<rect x="93" y="-44" width="3.50" height="133.00" rx="0.3" fill="#bfb6a3" stroke="none" stroke-width=".25" />
+<rect x="-24" y="44" width="11.00" height="12.00" rx="0.3" fill="#bfb6a3" stroke="none" stroke-width=".25" />
+<rect x="96.5" y="44" width="11.00" height="12.00" rx="0.3" fill="#bfb6a3" stroke="none" stroke-width=".25" />
+<rect x="196" y="38" width="3.50" height="51.00" rx="0.3" fill="#bfb6a3" stroke="none" stroke-width=".25" />
+<rect x="189" y="38" width="7.00" height="6.00" rx="0.3" fill="#bfb6a3" stroke="none" stroke-width=".25" />
+<rect x="11" y="15" width="58.00" height="1.50" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="39.25" y="15" width="1.50" height="30.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="9.5" y="33.5" width="61.00" height="1.50" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="39.25" y="55" width="1.50" height="11.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="13" y="11.5" width="1.00" height="47.20" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="66" y="11.5" width="1.00" height="47.20" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="11" y="11.5" width="2.00" height="1.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="67" y="11.5" width="2.00" height="1.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="25.9" y="8.5" width="1.00" height="6.50" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="40.9" y="8.5" width="1.00" height="6.50" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="55.9" y="8.5" width="1.00" height="6.50" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="9.5" y="24.9" width="3.50" height="1.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="9.5" y="39.9" width="3.50" height="1.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="9.5" y="54.9" width="3.50" height="1.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="67" y="27.7" width="3.50" height="1.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="67" y="42.7" width="3.50" height="1.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="67" y="57.7" width="3.50" height="1.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="32" y="-20.5" width="1.00" height="35.50" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="33" y="-9.5" width="11.00" height="1.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="189" y="33" width="2.00" height="5.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="8" y="-20.5" width="64.00" height="1.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="10.9" y="-24.5" width="1.00" height="4.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="25.9" y="-24.5" width="1.00" height="4.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="55.9" y="-24.5" width="1.00" height="4.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="70.9" y="-24.5" width="1.00" height="4.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="39.25" y="-48" width="1.50" height="27.50" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="66" y="-19.5" width="1.00" height="6.50" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="66" y="-3" width="1.00" height="14.50" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="18" y="-6.5" width="14.00" height="1.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="76" y="-8.5" width="17.00" height="1.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="96.5" y="-8.5" width="3.50" height="1.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="40.75" y="30" width="1.75" height="1.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="25.5" y="35" width="1.00" height="11.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="32" y="49.5" width="3.00" height="1.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="45" y="49.5" width="5.00" height="1.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="7.5" y="6.6" width="1.00" height="3.10" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="71.5" y="6.6" width="1.00" height="3.10" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="22.5" y="67" width="13.50" height="1.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="22.5" y="67" width="1.00" height="5.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<rect x="30" y="74.5" width="8.00" height="1.00" rx="0.2" fill="#f3edda" stroke="none" stroke-width=".25" />
+<path d="M40,-48 L16,-62" fill="none" stroke="#ebdfbe" stroke-width="1.8" opacity="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M16,-62 L2,-86" fill="none" stroke="#ebdfbe" stroke-width="1.8" opacity="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M2,-86 L30,-102" fill="none" stroke="#ebdfbe" stroke-width="1.8" opacity="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M30,-102 L72,-98" fill="none" stroke="#ebdfbe" stroke-width="1.8" opacity="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M72,-98 L92,-74" fill="none" stroke="#ebdfbe" stroke-width="1.8" opacity="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M92,-74 L70,-54" fill="none" stroke="#ebdfbe" stroke-width="1.8" opacity="1" stroke-linejoin="round" stroke-linecap="round" />
+<path d="M70,-54 L40,-48" fill="none" stroke="#ebdfbe" stroke-width="1.8" opacity="1" stroke-linejoin="round" stroke-linecap="round" />
+<circle cx="2" cy="-86" r="1.2" fill="#ac8359" stroke="none" />
+<circle cx="30" cy="-102" r="1.2" fill="#ac8359" stroke="none" />
+<circle cx="72" cy="-98" r="1.2" fill="#ac8359" stroke="none" />
+<circle cx="92" cy="-74" r="1.2" fill="#ac8359" stroke="none" />
+<rect x="42" y="69" width="29.00" height="17.50" rx="0" fill="#838c87" stroke="none" stroke-width=".25" />
+<rect x="71" y="69" width="21.00" height="17.50" rx="0" fill="#9cae88" stroke="none" stroke-width=".25" />
+<rect x="46.42" y="70" width="0.16" height="4.80" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="46.42" y="80.8" width="0.16" height="5.00" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="48.92" y="70" width="0.16" height="4.80" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="48.92" y="80.8" width="0.16" height="5.00" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="51.42" y="70" width="0.16" height="4.80" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="51.42" y="80.8" width="0.16" height="5.00" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="53.92" y="70" width="0.16" height="4.80" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="53.92" y="80.8" width="0.16" height="5.00" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="56.42" y="70" width="0.16" height="4.80" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="56.42" y="80.8" width="0.16" height="5.00" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="58.92" y="70" width="0.16" height="4.80" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="58.92" y="80.8" width="0.16" height="5.00" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="61.42" y="70" width="0.16" height="4.80" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="61.42" y="80.8" width="0.16" height="5.00" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="63.92" y="70" width="0.16" height="4.80" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="63.92" y="80.8" width="0.16" height="5.00" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="66.42" y="70" width="0.16" height="4.80" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="66.42" y="80.8" width="0.16" height="5.00" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="68.92" y="70" width="0.16" height="4.80" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="68.92" y="80.8" width="0.16" height="5.00" rx="0" fill="#f4f4e9" stroke="none" stroke-width=".25" />
+<rect x="45.5" y="35" width="3.50" height="31.00" rx="0" fill="#a8b798" stroke="none" stroke-width=".25" />
+<rect x="100" y="-24" width="24.00" height="28.00" rx="2" fill="#9dd291" stroke="#547c5f" stroke-width=".5" />
+<rect x="108" y="-24" width="8.00" height="5.00" rx="0" fill="#946d4a" stroke="none" stroke-width=".25" />
+<text x="112" y="-19" font-size="2.7" fill="#fff" font-weight="650" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >Сцена</text>
+<text x="112" y="-7" font-size="3.8" fill="#1F3022" font-weight="650" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >Поляна</text>
+<text x="112" y="-2" font-size="2.5" fill="#1F3022" font-weight="650" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >мероприятий</text>
+<g><rect x="101" y="7" width="10" height="20" rx=".4" fill="#287da8" stroke="#375764" stroke-width=".6"/><path d="M101.5 7.5h9v19h-9z M101.5 17h9 M101.5 10.1h9 M101.5 23.9h9 M106 10.1v13.8" fill="none" stroke="white" stroke-width=".24"/><text x="106" y="16" font-size="2.3" fill="white" text-anchor="middle">Падел</text></g>
+<g><rect x="113" y="7" width="10" height="20" rx=".4" fill="#287da8" stroke="#375764" stroke-width=".6"/><path d="M113.5 7.5h9v19h-9z M113.5 17h9 M113.5 10.1h9 M113.5 23.9h9 M118 10.1v13.8" fill="none" stroke="white" stroke-width=".24"/><text x="118" y="16" font-size="2.3" fill="white" text-anchor="middle">Падел</text></g>
+<g><rect x="109" y="30" width="25" height="38" rx=".5" fill="#43894b" stroke="#345f37" stroke-width=".5"/><path d="M110 31h23v36h-23z M110 49h23 M117 31v5h9v-5 M117 67v-5h9v5" fill="none" stroke="white" stroke-width=".3"/><circle cx="121.5" cy="49" r="3" stroke="white" stroke-width=".3" fill="none"/><text x="121.5" y="45" font-size="3" fill="white" text-anchor="middle">Мини-футбол</text></g>
+<rect x="20" y="46" width="12.00" height="8.00" rx="0.5" fill="#cead78" stroke="#52644f" stroke-width=".3" />
+<rect x="16" y="72" width="14.00" height="6.00" rx="0.5" fill="#b37e4a" stroke="#52644f" stroke-width=".3" />
+<rect x="-8" y="69" width="6.00" height="4.00" rx="0.5" fill="#a48b73" stroke="#52644f" stroke-width=".3" />
+<rect x="-8" y="83" width="6.00" height="4.00" rx="0.5" fill="#a48b73" stroke="#52644f" stroke-width=".3" />
+<rect x="42.5" y="29" width="4.00" height="3.00" rx="0.5" fill="#d8cbb1" stroke="#52644f" stroke-width=".3" />
+<rect x="4" y="69" width="8.00" height="3.00" rx="0.5" fill="#a18865" stroke="#52644f" stroke-width=".3" />
+<rect x="4" y="82" width="6.00" height="5.00" rx="0.5" fill="#85939c" stroke="#52644f" stroke-width=".3" />
+<rect x="50" y="47" width="13.00" height="14.00" rx="0.5" fill="#95b767" stroke="#52644f" stroke-width=".3" />
+<rect x="58.5" y="48" width="4.00" height="8.00" rx="0.5" fill="#b0dcd1" stroke="#52644f" stroke-width=".3" />
+<rect x="64" y="-13" width="12.00" height="10.00" rx="0.5" fill="#c39264" stroke="#52644f" stroke-width=".3" />
+<rect x="22.5" y="5.5" width="5.00" height="3.00" rx="0.5" fill="#c29b68" stroke="#654b33" stroke-width=".45" />
+<text x="25" y="7.8" font-size="2.7" fill="#fff" font-weight="750" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >1</text>
+<rect x="37.5" y="5.5" width="5.00" height="3.00" rx="0.5" fill="#c29b68" stroke="#654b33" stroke-width=".45" />
+<text x="40" y="7.8" font-size="2.7" fill="#fff" font-weight="750" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >2</text>
+<rect x="52.5" y="5.5" width="5.00" height="3.00" rx="0.5" fill="#c29b68" stroke="#654b33" stroke-width=".45" />
+<text x="55" y="7.8" font-size="2.7" fill="#fff" font-weight="750" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >3</text>
+<rect x="6.5" y="24.3" width="3.00" height="5.00" rx="0.5" fill="#c29b68" stroke="#654b33" stroke-width=".45" />
+<text x="8" y="27.6" font-size="2.7" fill="#fff" font-weight="750" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >4</text>
+<rect x="6.5" y="39.3" width="3.00" height="5.00" rx="0.5" fill="#c29b68" stroke="#654b33" stroke-width=".45" />
+<text x="8" y="42.599999999999994" font-size="2.7" fill="#fff" font-weight="750" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >5</text>
+<rect x="6.5" y="54.3" width="3.00" height="5.00" rx="0.5" fill="#c29b68" stroke="#654b33" stroke-width=".45" />
+<text x="8" y="57.599999999999994" font-size="2.7" fill="#fff" font-weight="750" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >6</text>
+<rect x="70.5" y="24.3" width="3.00" height="5.00" rx="0.5" fill="#c29b68" stroke="#654b33" stroke-width=".45" />
+<text x="72" y="27.6" font-size="2.7" fill="#fff" font-weight="750" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >7</text>
+<rect x="70.5" y="39.3" width="3.00" height="5.00" rx="0.5" fill="#c29b68" stroke="#654b33" stroke-width=".45" />
+<text x="72" y="42.599999999999994" font-size="2.7" fill="#fff" font-weight="750" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >8</text>
+<rect x="70.5" y="54.3" width="3.00" height="5.00" rx="0.5" fill="#c29b68" stroke="#654b33" stroke-width=".45" />
+<text x="72" y="57.599999999999994" font-size="2.7" fill="#fff" font-weight="750" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >9</text>
+<rect x="7.5" y="-27.5" width="5.00" height="3.00" rx="0.5" fill="#c29b68" stroke="#654b33" stroke-width=".45" />
+<text x="10" y="-25.2" font-size="2.7" fill="#fff" font-weight="750" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >10</text>
+<rect x="22.5" y="-27.5" width="5.00" height="3.00" rx="0.5" fill="#c29b68" stroke="#654b33" stroke-width=".45" />
+<text x="25" y="-25.2" font-size="2.7" fill="#fff" font-weight="750" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >11</text>
+<rect x="52.5" y="-27.5" width="5.00" height="3.00" rx="0.5" fill="#c29b68" stroke="#654b33" stroke-width=".45" />
+<text x="55" y="-25.2" font-size="2.7" fill="#fff" font-weight="750" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >12</text>
+<rect x="67.5" y="-27.5" width="5.00" height="3.00" rx="0.5" fill="#c29b68" stroke="#654b33" stroke-width=".45" />
+<text x="70" y="-25.2" font-size="2.7" fill="#fff" font-weight="750" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >13</text>
+<rect x="5.5" y="10" width="5.00" height="4.00" rx="0.7" fill="#59645c" stroke="#e4c59d" stroke-width=".5" />
+<text x="8" y="13" font-size="3" fill="#fff" font-weight="650" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >Б</text>
+<rect x="69.5" y="10" width="5.00" height="4.00" rx="0.7" fill="#59645c" stroke="#e4c59d" stroke-width=".5" />
+<text x="72" y="13" font-size="3" fill="#fff" font-weight="650" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >Б</text>
+<circle cx="31" cy="23" r="3.4" fill="#c8a47f" stroke="#6c5a45" />
+<circle cx="31" cy="23" r="1" fill="#e6d3ac" stroke="none" />
+<text x="31" y="24.1" font-size="3.6" fill="#593f25" font-weight="650" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >Ю</text>
+<circle cx="49" cy="23" r="3.4" fill="#c8a47f" stroke="#6c5a45" />
+<circle cx="49" cy="23" r="1" fill="#e6d3ac" stroke="none" />
+<text x="49" y="24.1" font-size="3.6" fill="#593f25" font-weight="650" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >Ю</text>
+<circle cx="12" cy="-6" r="6" fill="#e1d3b1" stroke="#8b825e" />
+<circle cx="12" cy="-6" r="4.6" fill="none" stroke="#a09270" />
+<circle cx="12" cy="-6" r="3.4" fill="none" stroke="#a09270" />
+<circle cx="12" cy="-6" r="2.2" fill="none" stroke="#a09270" />
+<circle cx="40" cy="50" r="5.3" fill="#e2cb9b" stroke="#bc985b" />
+<circle cx="40" cy="50" r="1.3" fill="#d26738" stroke="none" />
+<circle cx="43.3" cy="50.0" r="0.5" fill="#866c50" stroke="none" />
+<circle cx="42.33" cy="52.33" r="0.5" fill="#866c50" stroke="none" />
+<circle cx="40.0" cy="53.3" r="0.5" fill="#866c50" stroke="none" />
+<circle cx="37.67" cy="52.33" r="0.5" fill="#866c50" stroke="none" />
+<circle cx="36.7" cy="50.0" r="0.5" fill="#866c50" stroke="none" />
+<circle cx="37.67" cy="47.67" r="0.5" fill="#866c50" stroke="none" />
+<circle cx="40.0" cy="46.7" r="0.5" fill="#866c50" stroke="none" />
+<circle cx="42.33" cy="47.67" r="0.5" fill="#866c50" stroke="none" />
+<text x="71" y="91.8" font-size="4" fill="#263b31" font-weight="800" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >ПАРКОВКА</text>
+<text x="71" y="96.2" font-size="3.5" fill="#263b31" font-weight="650" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >32 места</text>
+<text x="23" y="72.3" font-size="3.3" fill="#172a19" font-weight="650" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >Ресепшн</text>
+<text x="26" y="44" font-size="3.4" fill="#172a19" font-weight="650" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >Трапезная</text>
+<text x="40" y="61" font-size="3.4" fill="#1F3022" font-weight="650" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >Костровая</text>
+<text x="70" y="-16" font-size="3.6" fill="#1F3022" font-weight="650" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >Шала</text>
+<text x="12" y="-15" font-size="3.1" fill="#1F3022" font-weight="650" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >Лабиринт</text>
+<text x="56.5" y="64" font-size="3.3" fill="#1F3022" font-weight="650" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >Огород</text>
+<text x="39" y="7" font-size="3.2" fill="#1F3022" font-weight="650" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >Бани</text>
+<text x="40" y="16.3" font-size="3.2" fill="#1F3022" font-weight="650" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >Юрты</text>
+<text x="39" y="-84" font-size="4.0" fill="#1d4936" font-weight="760" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >Тропа тишины</text>
+<text x="40" y="-41" font-size="3.5" fill="#1F3022" font-weight="650" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >13 домиков · 26 гостей</text>
+<rect x="-8" y="-36" width="96.00" height="102.00" rx="1" fill="none" stroke="#2f6144" stroke-width="1.3" stroke-dasharray="1.5 1"/>
+<circle cx="40" cy="66" r="1.5" fill="#47644c" stroke="none" />
+<circle cx="40" cy="100" r="1.5" fill="#47644c" stroke="none" />
+<circle cx="124" cy="-92" r="8" fill="#e7f0e2" stroke="#659070" />
+<path d="M124,-97 L122,-89 L124,-91 L126,-89 L124,-97" fill="none" stroke="#3e6950" stroke-width="0.7" opacity="1" stroke-linejoin="round" stroke-linecap="round" />
+<text x="124" y="-99" font-size="3.5" fill="#285039" font-weight="650" text-anchor="middle" font-family="Arial,system-ui,sans-serif" >С</text>
+</svg>
+    <p class="fallback-foot">Это резервный план по координатам проекта. Если 3D не появилась, откройте файл в Safari или Chrome. Для открытия из Telegram полноценной 3D-модели нужен сайт с HTTPS-ссылкой. Дом владельца находится отдельно от основной территории.</p>
+  </div>
+</div>
+<div class="touch-tip">Перемещение — 1 палец · поворот и масштаб — 2 пальца</div>
+
+
+<details class="card" id="overview">
+  <summary><span>Ретритный центр</span><small>3D-план</small></summary>
+  <p>13 домиков на 26 гостей, 2 бани с чанами, 2 юрты, шала, трапезная, лабиринт и тропа тишины · 2 корта для падела и мини-футбол · служебная зона · парковка на 32 места · дом владельца в 100 м</p>
+  <div class="legend">
+    <span><i style="background:#E8590C"></i>Электрика</span>
+    <span><i style="background:#1F7AC2"></i>Водопровод</span>
+    <span><i style="background:#7A4A1E"></i>Канализация</span>
+    <span><i style="background:#2F6B4F"></i>Очистные станции</span>
+  </div>
+</details>
+<div class="hint"><b>Левая кнопка</b> — тащить карту · <b>правая</b> (или Shift + левая) — поворачивать · <b>колесо</b> — приближать к курсору. На телефоне: один палец двигает, два — поворот и масштаб</div>
+
+<div class="bar" role="toolbar" aria-label="Вид и слои">
+  <div class="group" id="views">
+    <button aria-pressed="true" data-view="over">Обзор</button>
+    <button aria-pressed="false" data-view="top">Сверху</button>
+    <button aria-pressed="false" data-view="gate">От парковки</button>
+    <button aria-pressed="false" data-view="fire">У костра</button>
+    <button aria-pressed="false" data-view="north">Шала и лес</button>
+    <button aria-pressed="false" data-view="home">Мой дом</button>
+    <button aria-pressed="false" data-view="sports">Спорт</button>
+  </div>
+  <div class="aux">
+  <div class="group" id="modes">
+    <button aria-pressed="true" data-mode="day">День</button>
+    <button aria-pressed="false" data-mode="eve">Ночь</button>
+  </div>
+  <div class="group" id="layers">
+    <button aria-pressed="false" data-layer="elec"><span class="dot" style="background:#E8590C"></span>Электрика</button>
+    <button aria-pressed="false" data-layer="water"><span class="dot" style="background:#1F7AC2"></span>Вода</button>
+    <button aria-pressed="false" data-layer="sewer"><span class="dot" style="background:#7A4A1E"></span>Канализация</button>
+  </div>
+  <div class="group"><button id="t-lbl" aria-pressed="true">Подписи</button></div>
+  </div>
+</div>
+
+<script>
+  // In JS-capable viewers, close the information panel initially on small screens.
+  if (matchMedia('(max-width: 640px)').matches) document.getElementById('overview').removeAttribute('open');
+</script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+// Shared site data (plan coordinates in metres). Kept here as the single source; copied into the 3D page.
+var SITE = {
+  fence: [-8, -36, 88, 66],
+  southGate: [36, 50], northGate: [38.5, 41.5], eastGate: [-10, -6],
+  roads: [[38, 66, 42, 140], [-16.5, 89, 199.5, 92.5], [-16.5, -44, -13, 89], [-16.5, -44, 96.5, -40.5], [93, -44, 96.5, 89],
+    [-24, 44, -13, 56], [96.5, 44, 107.5, 56], [196, 38, 199.5, 89], [189, 38, 196, 44]],
+  lot: [42, 69, 71, 86.5], lot2: [71, 69, 92, 86.5],
+  fireLane: [45.5, 35, 49, 66],
+  paths: [[11, 15, 69, 16.5], [39.25, 15, 40.75, 45], [9.5, 33.5, 70.5, 35], [39.25, 55, 40.75, 66], [13, 11.5, 14, 58.7], [66, 11.5, 67, 58.7], [11, 11.5, 13, 12.5], [67, 11.5, 69, 12.5],
+    [25.9, 8.5, 26.9, 15], [40.9, 8.5, 41.9, 15], [55.9, 8.5, 56.9, 15],
+    [9.5, 24.9, 13, 25.9], [9.5, 39.9, 13, 40.9], [9.5, 54.9, 13, 55.9], [67, 27.7, 70.5, 28.7], [67, 42.7, 70.5, 43.7], [67, 57.7, 70.5, 58.7],
+    [32, -20.5, 33, 15], [33, -9.5, 44, -8.5], [189, 33, 191, 38],
+    [8, -20.5, 72, -19.5], [10.9, -24.5, 11.9, -20.5], [25.9, -24.5, 26.9, -20.5], [55.9, -24.5, 56.9, -20.5], [70.9, -24.5, 71.9, -20.5],
+    [39.25, -48, 40.75, -20.5], [66, -19.5, 67, -13], [66, -3, 67, 11.5], [18, -6.5, 32, -5.5], [76, -8.5, 93, -7.5], [96.5, -8.5, 100, -7.5],
+    [40.75, 30, 42.5, 31], [25.5, 35, 26.5, 46], [32, 49.5, 35, 50.5], [45, 49.5, 50, 50.5],
+    [7.5, 6.6, 8.5, 9.7], [71.5, 6.6, 72.5, 9.7],
+    [22.5, 67, 36, 68], [22.5, 67, 23.5, 72], [30, 74.5, 38, 75.5]],
+  trail: [[40, -48], [16, -62], [2, -86], [30, -102], [72, -98], [92, -74], [70, -54], [40, -48]],
+  benches: [[2, -86], [30, -102], [72, -98], [92, -74]],
+  houses: [[25, 7, 't', 'Д1'], [40, 7, 't', 'Д2'], [55, 7, 't', 'Д3'], [8, 26.8, 'l', 'Д4'], [8, 41.8, 'l', 'Д5'], [8, 56.8, 'l', 'Д6'], [72, 26.8, 'r', 'Д7'], [72, 41.8, 'r', 'Д8'], [72, 56.8, 'r', 'Д9'],
+    [10, -26, 't', 'Д10'], [25, -26, 't', 'Д11'], [55, -26, 't', 'Д12'], [70, -26, 't', 'Д13']],
+  bld: {
+    dining: [20, 46, 32, 54], reception: [16, 72, 30, 78], staff1: [-8, 69, -2, 73], staff2: [-8, 83, -2, 87], wc: [42.5, 29, 46.5, 32],
+    wood: [4, 69, 12, 72], store: [4, 82, 10, 87], trash: [26, 84, 30, 87.5], gen: [28, 68, 31, 69.5], reservoir: [16, 81, 24, 87],
+    shala: [64, -13, 76, -3], garden: [50, 47, 63, 61], greenhouse: [58.5, 48, 62.5, 56], event: [100, -24, 124, 4], padel1: [101, 7, 111, 27], padel2: [113, 7, 123, 27], football: [109, 30, 134, 68], stage: [108, -24, 116, -19],
+    hedge: [140, -40, 143, 86]
+  },
+  labyrinth: [12, -6, 6],
+  tubs: [[8, 4.8, 1.1, 'hot'], [11.6, 4.8, 0.7, 'cold'], [72, 4.8, 1.1, 'hot'], [68.4, 4.8, 0.7, 'cold']],
+  hammocks: [[-4, 18, -4, 23], [-4, 28, -4, 33], [84, 16, 84, 21]],
+  mast: [34, 82], barrier: [40, 100], ev: [[47.75, 69.2], [50.25, 69.2]],
+  cameras: [[36, 65], [71, 69.5], [42.5, 100], [-12.5, 88], [88, -36]],
+  los: [[-5, 50, 'ЛОС 1'], [85, 50, 'ЛОС 2'], [10, 99, 'ЛОС 3'], [5, -52, 'ЛОС 4'], [189.5, 50, 'ЛОС дома']],
+  drains: [[-22, 58], [102, 58], [0, 110], [-6, -62], [205, 60]],
+  water: [[[40, -10], [44, -10]], [[44, -10], [32.5, -10], [32.5, 15.75]], [[13.5, 15.75], [66.5, 15.75]], [[13.5, 12], [13.5, 62]], [[66.5, 12], [66.5, 58.2]],
+    [[40, 15.75], [40, 30.5], [42.5, 30.5]], [[35, 23], [45, 23]],
+    [[26.4, 15.75], [26.4, 8.5]], [[41.4, 15.75], [41.4, 8.5]], [[56.4, 15.75], [56.4, 8.5]],
+    [[13.5, 12], [11, 12]], [[66.5, 12], [69, 12]],
+    [[13.5, 25.4], [9.5, 25.4]], [[13.5, 40.4], [9.5, 40.4]], [[13.5, 55.4], [9.5, 55.4]],
+    [[66.5, 28.2], [70.5, 28.2]], [[66.5, 43.2], [70.5, 43.2]], [[66.5, 58.2], [70.5, 58.2]],
+    [[13.5, 48], [20, 48]], [[66.5, 54], [62.5, 54]],
+    [[13.5, 62], [18, 62], [18, 72]], [[13.5, 62], [-1, 62], [-1, 85]], [[-1, 71], [-2, 71]], [[-1, 85], [-2, 85]],
+    [[46, -11.5], [46, -21]], [[10, -21], [70, -21]], [[11.4, -21], [11.4, -24.5]], [[26.4, -21], [26.4, -24.5]], [[56.4, -21], [56.4, -24.5]], [[71.4, -21], [71.4, -24.5]],
+    [[180, -6], [180, 22]]],
+  sewer: [[[22.5, 7], [1.5, 7], [1.5, 50], [-3.8, 50]], [[5, 12], [1.5, 12]], [[6.5, 26.8], [1.5, 26.8]], [[6.5, 41.8], [1.5, 41.8]], [[6.5, 56.8], [1.5, 56.8], [1.5, 50]],
+    [[20, 51], [1.5, 51]],
+    [[40, 5.5], [40, 3], [78.5, 3], [78.5, 50], [83.8, 50]], [[55, 5.5], [55, 3]], [[75, 12], [78.5, 12]], [[73.5, 26.8], [78.5, 26.8]], [[73.5, 41.8], [78.5, 41.8]], [[73.5, 56.8], [78.5, 56.8], [78.5, 50]],
+    [[46.5, 30.5], [78.5, 30.5]],
+    [[16, 77], [13, 77]], [[-3.5, 73], [-3.5, 77]], [[-3.5, 83], [-3.5, 77]], [[-3.5, 77], [13, 77]], [[13, 77], [13, 99], [11.2, 99]],
+    [[10, -27.5], [10, -31]], [[25, -27.5], [25, -31]], [[55, -27.5], [55, -31]], [[70, -27.5], [70, -31]], [[70, -31], [5, -31], [5, -50.8]],
+    [[188, 28], [189.5, 28], [189.5, 48.8]]],
+  outfall: [[[-6.2, 50], [-22, 50], [-22, 58]], [[86.2, 50], [102, 50], [102, 58]], [[10, 100.2], [10, 110], [0, 110]], [[5, -53.2], [5, -62], [-6, -62]], [[189.5, 51.2], [189.5, 60], [205, 60]]],
+  manholes: [[12, 7], [1.5, 7], [1.5, 12], [1.5, 26.8], [1.5, 41.8], [1.5, 51], [1.5, 56.8], [40, 3], [55, 3], [67, 3], [78.5, 3], [78.5, 12], [78.5, 26.8], [78.5, 30.5], [78.5, 41.8], [78.5, 56.8],
+    [13, 77], [-3.5, 77], [13, 90], [10, -31], [25, -31], [55, -31], [70, -31], [5, -31], [5, -42], [189.5, 28], [189.5, 40]],
+  grease: [17, 51],
+  elec: [[[36, 72], [34, 72], [34, 69.5]], [[35.5, 68.75], [50, 68.75]], [[41.6, 68.75], [41.6, 17.3]],
+    [[14.6, 35.8], [65.4, 35.8]], [[14.6, 17.3], [65.4, 17.3]], [[14.6, 12.6], [14.6, 57.4]], [[65.4, 12.6], [65.4, 56.2]],
+    [[24, 17.3], [24, 8.5]], [[39, 17.3], [39, 8.5]], [[54, 17.3], [54, 8.5]],
+    [[14.6, 12.6], [11, 12.6]], [[65.4, 12.6], [69, 12.6]],
+    [[14.6, 27.4], [9.5, 27.4]], [[14.6, 42.4], [9.5, 42.4]], [[14.6, 57.4], [9.5, 57.4]],
+    [[65.4, 26.2], [70.5, 26.2]], [[65.4, 41.2], [70.5, 41.2]], [[65.4, 56.2], [70.5, 56.2]],
+    [[35, 25.5], [45, 25.5]], [[33.6, 17.3], [33.6, -18.6]], [[33.6, -9], [44, -9]],
+    [[14.6, 52], [-5, 52], [-5, 51.2]], [[65.4, 52], [85, 52], [85, 51.2]],
+    [[44, 68.75], [44, 77.8], [90, 77.8]],
+    [[14.6, 46.5], [20, 46.5]], [[41.6, 31.5], [42.5, 31.5]],
+    [[32.5, 68.75], [31, 68.75]], [[33, 69.5], [33, 82], [34, 82]], [[33, 79.5], [-6, 79.5]], [[-6, 79.5], [-6, 73]], [[-6, 79.5], [-6, 83]], [[8, 79.5], [8, 72]], [[7, 79.5], [7, 82]], [[23, 79.5], [23, 78]], [[11, 79.5], [11, 97.8]],
+    [[2, -18.6], [111, -18.6]], [[9, -18.6], [9, -24.5]], [[24, -18.6], [24, -24.5]], [[54, -18.6], [54, -24.5]], [[69, -18.6], [69, -24.5]], [[66, -18.6], [66, -13]], [[111, -18.6], [111, -19]],
+    [[2, -18.6], [2, -52], [3.8, -52]],
+    [[36, 97], [38, 97], [38, 100]],
+    [[36, 97], [36, 94.5], [194.5, 94.5], [194.5, 30], [188, 30]], [[194.5, 50], [190.7, 50]], [[181.2, 22], [181.2, -6]]],
+  lights: function () {
+    var b = [];
+    [14, 22, 30, 38, 46, 54, 62].forEach(function (x) { b.push([x, 14.6, 'b']); });
+    [19, 25, 31, 37, 43].forEach(function (y) { b.push([38.8, y, 'b']); });
+    [20, 28, 36, 44, 52].forEach(function (y) { b.push([14.5, y, 'b']); b.push([65.5, y, 'b']); });
+    [22, 30, 46, 54].forEach(function (x) { b.push([x, 36, 'b']); });
+    [57, 61, 65].forEach(function (y) { b.push([41.4, y, 'b']); });
+    b.push([33.6, -4, 'b'], [33.6, 4, 'b'], [43, -7.4, 'b'], [33.6, -14, 'b']);
+    [12, 20, 28, 46, 52, 60, 68].forEach(function (x) { b.push([x, -18.9, 'b']); });
+    b.push([27, 40, 'b'], [47.5, 51, 'b'], [26, 68.6, 'b'], [41.4, -30, 'b'], [41.4, -40, 'b'], [80, -7, 'b'], [88.6, -7, 'b']);
+    [25, 40, 55].forEach(function (x) { b.push([x + 1.4, 8.9, 'w']); });
+    [26.8, 41.8, 56.8].forEach(function (y) { b.push([9.9, y - 1.4, 'w']); b.push([70.1, y + 1.4, 'w']); });
+    [10, 25, 55, 70].forEach(function (x) { b.push([x + 1.4, -24.1, 'w']); });
+    b.push([11.3, 12, 'w'], [68.7, 12, 'w'], [31, 27.6, 'w'], [49, 27.6, 'w']);
+    b.push([32.3, 47, 'w'], [32.3, 53, 'w'], [26, 45.6, 'w'], [42.2, 30.5, 'w'], [23, 78.4, 'w'], [-5, 73.4, 'w'], [-5, 82.6, 'w']);
+    b.push([64.5, -12.5, 'w'], [75.5, -12.5, 'w'], [64.5, -3.5, 'w'], [75.5, -3.5, 'w']);
+    b.push([36.5, 46.5, 'f'], [43.5, 46.5, 'f'], [36.5, 53.5, 'f'], [43.5, 53.5, 'f'], [6.5, -6, 'f'], [17.5, -6, 'f']);
+    b.push([2, -86, 'f'], [30, -102, 'f'], [72, -98, 'f'], [92, -74, 'f']);
+    b.push([35.4, 66.8, 'g'], [50.6, 66.8, 'g']);
+    b.push([44.5, 77.8, 'p'], [57, 77.8, 'p'], [69.5, 77.8, 'p'], [81, 77.8, 'p'], [90, 77.8, 'p'], [37.3, 80, 'p'], [31, 80.5, 'p'], [1, 76, 'p'], [36.8, 100, 'p'],
+      [100.5, -22, 'p'], [100.5, 2, 'p'], [195.3, 84, 'p'], [195.3, 64, 'p'], [195.3, 46, 'p']);
+    b.push([179, 32.4, 'w'], [185, 32.4, 'w']);
+    return b;
+  }
+};
+
+(function(){
+if (!window.THREE || !THREE.OrbitControls) {
+  document.body.classList.add('three-unavailable');
+  return;
+}
+const host=document.getElementById('scene');
+const mobile=window.matchMedia('(max-width: 700px), (pointer: coarse)').matches;
+const renderer=new THREE.WebGLRenderer({antialias:!mobile, powerPreference:mobile?'low-power':'high-performance'});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,mobile?1.25:2));
+renderer.shadowMap.enabled=!mobile; renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.outputEncoding=THREE.sRGBEncoding;
+host.appendChild(renderer.domElement);
+
+const scene=new THREE.Scene();
+const camera=new THREE.PerspectiveCamera(45,1,0.5,1500);
+const controls=new THREE.OrbitControls(camera,renderer.domElement);
+controls.enableDamping=true; controls.maxPolarAngle=Math.PI*0.495; controls.minDistance=4; controls.maxDistance=520;
+controls.screenSpacePanning=false; controls.panSpeed=1.2;
+controls.mouseButtons={LEFT:THREE.MOUSE.PAN,MIDDLE:THREE.MOUSE.DOLLY,RIGHT:THREE.MOUSE.ROTATE};
+controls.touches={ONE:THREE.TOUCH.PAN,TWO:THREE.TOUCH.DOLLY_ROTATE};
+renderer.domElement.addEventListener('contextmenu',e=>e.preventDefault());
+
+// plan coords (metres, same as the 2D plan) -> world
+const P=(x,y)=>[x-40,y-33];
+const B=SITE.bld;
+
+// ---------- materials ----------
+function stripeTex(base,line,n){const c=document.createElement('canvas');c.width=256;c.height=256;const g=c.getContext('2d');
+  g.fillStyle=base;g.fillRect(0,0,256,256);g.fillStyle=line;for(let i=0;i<n;i++){g.fillRect(i*256/n,0,2,256);}
+  for(let i=0;i<300;i++){g.globalAlpha=0.06;g.fillRect(Math.random()*256,Math.random()*256,1,18);}g.globalAlpha=1;
+  const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.encoding=THREE.sRGBEncoding;return t;}
+function gridTex(a,b){const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');g.fillStyle=a;g.fillRect(0,0,64,64);g.fillStyle=b;
+  for(let i=0;i<4;i++)for(let j=0;j<4;j++)g.fillRect(i*16+3,j*16+3,10,10);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.encoding=THREE.sRGBEncoding;return t;}
+function glowTex(){const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');
+  const r=g.createRadialGradient(64,64,0,64,64,64);r.addColorStop(0,'rgba(255,205,120,1)');r.addColorStop(0.35,'rgba(255,180,80,0.45)');r.addColorStop(1,'rgba(255,170,60,0)');
+  g.fillStyle=r;g.fillRect(0,0,128,128);return new THREE.CanvasTexture(c);}
+const M=(o)=>new THREE.MeshStandardMaterial(Object.assign({roughness:0.85,metalness:0},o));
+const woodTex=stripeTex('#C9A26B','#9C7744',14); woodTex.repeat.set(2,1);
+const darkTex=stripeTex('#3A3A38','#262625',16); darkTex.repeat.set(2,1);
+const homeTex=stripeTex('#6E5A44','#54442F',22); homeTex.repeat.set(3,1);
+const ecoTex=gridTex('#8E9A7E','#86AB62'); ecoTex.repeat.set(8,6);
+const laneTex=gridTex('#9AA88A','#86AB62'); laneTex.repeat.set(1,12);
+const mat={
+  wood:M({map:woodTex}), woodPlain:M({color:0xB58A55}), deck:M({color:0xA88050}), logs:M({color:0x8B6A44}),
+  dark:M({map:darkTex}), roof:M({color:0x2B2B2A,roughness:0.6}), metal:M({color:0x1F1F1F,roughness:0.5,metalness:0.4}),
+  yurtWall:M({color:0xA87445}), yurtRoof:M({color:0x5A3A20,roughness:0.7}),
+  glass:M({color:0x1E2A30,roughness:0.15,metalness:0.2,emissive:0xFFB347,emissiveIntensity:0}),
+  ghouse:new THREE.MeshStandardMaterial({color:0xDDEFF0,roughness:0.1,transparent:true,opacity:0.45}),
+  gravel:M({color:0xD9CFB9,roughness:1}), road:M({color:0xB9AE98,roughness:1}), asphalt:M({color:0x6E7072,roughness:0.95}),
+  eco:M({map:ecoTex,roughness:1}), lane:M({map:laneTex,roughness:1}),
+  stripe:M({color:0xF2F2EE,roughness:0.8}), stone:M({color:0x8A8680}), water:M({color:0x7FB7C9,roughness:0.2}), cold:M({color:0xA9DCEB,roughness:0.15}),
+  grass:M({color:0x6E9150,roughness:1}), lawn:M({color:0x86AB62,roughness:1}), soil:M({color:0x6B5136,roughness:1}), crop:M({color:0x4E8A3A,roughness:1}),
+  hedge:M({color:0x3E6B33,roughness:1}),
+  trunk:M({color:0x6B4A2E}), pine:M({color:0x2F5A33}), pine2:M({color:0x3B6B3C}),
+  fire:new THREE.MeshBasicMaterial({color:0xFF8A2A}), lamp:M({color:0x222222,emissive:0xFFD38A,emissiveIntensity:0}),
+  home:M({map:homeTex}), concrete:M({color:0xA7A49C}), green:M({color:0x2F6B4F,roughness:0.6}), grey:M({color:0x8C949C,roughness:0.7}),
+  vru:M({color:0xD8D8D2,roughness:0.6}), fabric:M({color:0xE58F65,roughness:0.9}), trash:M({color:0x3F5A3A,roughness:0.6}), red:M({color:0xC0392B}), white:M({color:0xF4F4F0}),
+};
+const glassMats=[mat.glass];
+
+function box(w,h,d,m,x,y,z,parent){const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;(parent||scene).add(o);return o;}
+function cyl(rt,rb,h,m,x,y,z,parent,seg){const o=new THREE.Mesh(new THREE.CylinderGeometry(rt,rb,h,seg||24),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;(parent||scene).add(o);return o;}
+function flat(r,m,y){const [a,b]=P((r[0]+r[2])/2,(r[1]+r[3])/2);const o=box(Math.abs(r[2]-r[0]),0.04,Math.abs(r[3]-r[1]),m,a,y,b);o.castShadow=false;return o;}
+function grp(cx,cy,rot){const g=new THREE.Group();const [a,b]=P(cx,cy);g.position.set(a,0,b);g.rotation.y=rot||0;scene.add(g);return g;}
+function seg(a,c,w,m,y,parent){const [x0,z0]=P(a[0],a[1]),[x1,z1]=P(c[0],c[1]);const len=Math.hypot(x1-x0,z1-z0);
+  const o=new THREE.Mesh(new THREE.BoxGeometry(len+w,0.04,w),m);o.position.set((x0+x1)/2,y,(z0+z1)/2);o.rotation.y=-Math.atan2(z1-z0,x1-x0);o.receiveShadow=true;(parent||scene).add(o);return o;}
+// gable building: footprint rect [x0,y0,x1,y1], ridge along the longer side
+function barn(r,wallH,rise,m,roofM){const w=r[2]-r[0],d=r[3]-r[1];const along=w>=d;const L=along?w:d,W=along?d:w;
+  const g=grp((r[0]+r[2])/2,(r[1]+r[3])/2,along?0:Math.PI/2);
+  box(L+0.2,0.4,W+0.2,mat.concrete,0,0.2,0,g);
+  const sh=new THREE.Shape();sh.moveTo(-W/2,0);sh.lineTo(W/2,0);sh.lineTo(W/2,wallH);sh.lineTo(0,wallH+rise);sh.lineTo(-W/2,wallH);sh.lineTo(-W/2,0);
+  const eg=new THREE.ExtrudeGeometry(sh,{depth:L,bevelEnabled:false});eg.translate(0,0,-L/2);
+  const body=new THREE.Mesh(eg,m);body.rotation.y=Math.PI/2;body.position.y=0.4;body.castShadow=true;body.receiveShadow=true;g.add(body);
+  const ang=Math.atan2(rise,W/2),len=Math.hypot(W/2,rise)+0.6;
+  [-1,1].forEach(s=>{const rf=box(L+0.8,0.2,len,roofM||mat.roof,0,0.4+wallH+rise/2+0.1,s*(W/4+0.15),g);rf.rotation.x=s*ang;});
+  return {g,L,W};}
+
+// ---------- ground ----------
+const ground=new THREE.Mesh(new THREE.PlaneGeometry(1000,1000),mat.grass);ground.rotation.x=-Math.PI/2;ground.position.set(60,0,0);ground.receiveShadow=true;scene.add(ground);
+{const f=SITE.fence;const [a,b]=P((f[0]+f[2])/2,(f[1]+f[3])/2);const plot=new THREE.Mesh(new THREE.PlaneGeometry(f[2]-f[0],f[3]-f[1]),mat.lawn);plot.rotation.x=-Math.PI/2;plot.position.set(a,0.01,b);plot.receiveShadow=true;scene.add(plot);
+ const yard=new THREE.Mesh(new THREE.PlaneGeometry(26,26),mat.lawn);yard.rotation.x=-Math.PI/2;const [ha,hb]=P(182,26);yard.position.set(ha,0.01,hb);yard.receiveShadow=true;scene.add(yard);
+ const ev=B.event;const [ea,eb]=P((ev[0]+ev[2])/2,(ev[1]+ev[3])/2);const lawn=new THREE.Mesh(new THREE.PlaneGeometry(ev[2]-ev[0],ev[3]-ev[1]),mat.lawn);lawn.rotation.x=-Math.PI/2;lawn.position.set(ea,0.01,eb);lawn.receiveShadow=true;scene.add(lawn);
+ const sv=new THREE.Mesh(new THREE.PlaneGeometry(46,20),mat.lawn);sv.rotation.x=-Math.PI/2;const [sa,sb]=P(13,78);sv.position.set(sa,0.01,sb);sv.receiveShadow=true;scene.add(sv);}
+SITE.roads.forEach(r=>flat(r,mat.road,0.025));
+flat(SITE.lot,mat.asphalt,0.03);flat(SITE.lot2,mat.eco,0.03);flat(SITE.fireLane,mat.lane,0.03);
+for(let k=0;k<=9;k++){const sx=46.5+k*2.5;flat([sx-0.07,69.5,sx+0.07,74.8],mat.stripe,0.055);flat([sx-0.07,80.8,sx+0.07,86.1],mat.stripe,0.055);}
+SITE.paths.forEach(r=>flat(r,mat.gravel,0.035));
+for(let i=0;i<SITE.trail.length-1;i++)seg(SITE.trail[i],SITE.trail[i+1],1.2,mat.gravel,0.035);
+
+// fence with south, north and east gates
+{const f=SITE.fence;const g=new THREE.CylinderGeometry(0.06,0.06,1,6);const pts=[];
+  for(let x=f[0];x<=f[2];x+=2.5){pts.push([x,f[1]],[x,f[3]]);} for(let y=f[1]+2.5;y<f[3];y+=2.5){pts.push([f[0],y],[f[2],y]);}
+  const fp=pts.filter(p=>!(p[1]===f[3]&&p[0]>36&&p[0]<50)&&!(p[1]===f[1]&&p[0]>38.5&&p[0]<41.5)&&!(p[0]===f[2]&&p[1]>-10&&p[1]<-6));
+  const im=new THREE.InstancedMesh(g,mat.woodPlain,fp.length);const m4=new THREE.Matrix4();
+  fp.forEach((p,i)=>{const [a,b]=P(p[0],p[1]);m4.makeTranslation(a,0.5,b);im.setMatrixAt(i,m4);});im.castShadow=true;scene.add(im);
+  const rail=(x0,y0,x1,y1)=>{const [a,b]=P((x0+x1)/2,(y0+y1)/2);box(Math.max(0.06,x1-x0),0.06,Math.max(0.06,y1-y0),mat.woodPlain,a,0.8,b);};
+  rail(f[0],f[3],36,f[3]);rail(50,f[3],f[2],f[3]);rail(f[0],f[1],38.5,f[1]);rail(41.5,f[1],f[2],f[1]);
+  rail(f[0],f[1],f[0],f[3]);rail(f[2],f[1],f[2],-10);rail(f[2],-6,f[2],f[3]);}
+
+// ---------- guest buildings ----------
+function house(x,y,rot){const g=grp(x,y,rot);
+  box(5,0.35,3,mat.metal,0,0.18,0,g);box(5,2.6,3,mat.wood,0,0.35+1.3,0,g);box(5.6,0.14,4.2,mat.roof,0,3.05,0.45,g);
+  box(1.6,1.2,0.05,mat.glass,-1.2,1.9,1.53,g);box(0.9,2.0,0.05,mat.glass,1.4,1.4,1.53,g);
+  box(1.4,0.18,0.6,mat.woodPlain,1.4,0.3,1.85,g);box(1.4,0.18,0.4,mat.woodPlain,1.4,0.12,2.2,g);
+  cyl(0.05,0.05,2.7,mat.metal,2.55,1.7,2.4,g,8);cyl(0.05,0.05,2.7,mat.metal,0.35,1.7,2.4,g,8);
+  box(0.16,0.16,0.08,mat.lamp,0.75,2.4,1.56,g);return g;}
+function sauna(x,y,flip){const g=grp(x,y,flip?Math.PI:0);
+  box(6,0.3,4.6,mat.metal,0,0.15,0,g);box(4.2,2.7,4.6,mat.dark,-0.9,0.3+1.35,0,g);
+  box(1.8,0.12,4.6,mat.deck,2.1,0.36,0,g);box(0.08,2.7,4.6,mat.wood,1.24,0.3+1.35,0,g);box(1.8,2.7,0.1,mat.dark,2.1,0.3+1.35,-2.25,g);
+  box(6.4,0.18,5,mat.roof,0,3.1,0,g);box(0.05,1.8,1.4,mat.glass,1.2,1.5,0.6,g);box(0.05,0.8,1.2,mat.glass,-3.03,2.0,0,g);
+  cyl(0.15,0.15,1.4,mat.metal,-2.2,3.6,-1.2,g,10);box(0.08,0.16,0.16,mat.lamp,1.3,2.5,-0.6,g);
+  cyl(1.0,1.0,1.0,mat.woodPlain,-4.1,0.5,0.4,g);const w=cyl(0.9,0.9,0.05,mat.water,-4.1,0.98,0.4,g);w.castShadow=false;return g;}
+function yurt(x,y){const g=grp(x,y);
+  cyl(4,4,0.6,mat.deck,0,0.3,0,g,40);cyl(3,3,2.6,mat.yurtWall,0,0.6+1.3,0,g,32);
+  const roof=new THREE.Mesh(new THREE.ConeGeometry(3.6,1.7,32),mat.yurtRoof);roof.position.set(0,0.6+2.6+0.85,0);roof.castShadow=true;g.add(roof);
+  cyl(0.6,0.7,0.35,mat.glass,0,0.6+2.6+1.55,0,g,16);
+  const rail=new THREE.Mesh(new THREE.TorusGeometry(3.92,0.05,6,64),mat.woodPlain);rail.rotation.x=Math.PI/2;rail.position.y=1.55;g.add(rail);
+  for(let i=0;i<28;i++){const t=i/28*Math.PI*2;if(Math.abs(Math.sin(t))>0.97&&Math.cos(t)>-0.2&&Math.sin(t)>0)continue;cyl(0.04,0.04,0.95,mat.woodPlain,Math.cos(t)*3.92,1.08,Math.sin(t)*3.92,g,6);}
+  for(let i=0;i<6;i++){const t=i/6*Math.PI*2+0.3;const w=box(1.1,1.0,0.06,mat.glass,Math.cos(t)*3.02,2.0,Math.sin(t)*3.02,g);w.rotation.y=-t+Math.PI/2;}
+  box(1.4,0.15,0.9,mat.deck,0,0.08,4.4,g);return g;}
+function mangal(cx,cy,w,d){const g=grp(cx,cy);const hw=w/2,hd=d/2;
+  [[hw,hd],[-hw,hd],[hw,-hd],[-hw,-hd]].forEach(p=>cyl(0.035,0.035,2.2,mat.metal,p[0],1.1,p[1],g,6));
+  box(w+0.3,0.05,d+0.3,mat.roof,0,2.22,0,g);box(Math.min(w,d)*0.6,0.28,Math.min(w,d)*0.35,mat.metal,0,0.9,0,g);return g;}
+function table(cx,cy,alongX){const g=grp(cx,cy,alongX?0:Math.PI/2);
+  box(1.6,0.06,0.8,mat.woodPlain,0,0.75,0,g);box(1.4,0.7,0.06,mat.woodPlain,0,0.38,0,g);
+  box(1.6,0.05,0.3,mat.woodPlain,0,0.45,0.65,g);box(1.6,0.05,0.3,mat.woodPlain,0,0.45,-0.65,g);
+  box(1.4,0.42,0.05,mat.woodPlain,0,0.22,0.65,g);box(1.4,0.42,0.05,mat.woodPlain,0,0.22,-0.65,g);}
+
+[25,40,55].forEach(x=>{house(x,7,0);mangal(x-1.2,9.6,2,1.2);table(x-3.6,9.6,true);});
+[26.8,41.8,56.8].forEach(y=>{house(8,y,Math.PI/2);mangal(10.4,y+1.2,1.2,2);table(11.9,y+1.2,false);
+  house(72,y,-Math.PI/2);mangal(69.6,y-1.2,1.2,2);table(68.1,y-1.2,false);});
+[10,25,55,70].forEach(x=>{house(x,-26,0);mangal(x-1.2,-23.4,2,1.2);table(x-3.6,-23.4,true);});
+sauna(8,12,false);sauna(72,12,true);
+yurt(31,23);yurt(49,23);
+
+// hot tubs (чан) and cold plunges
+SITE.tubs.forEach(t=>{const [a,b]=P(t[0],t[1]);
+  if(t[3]==='hot'){cyl(t[2],t[2],1.1,mat.metal,a,0.55,b,null,28);const w=cyl(t[2]-0.08,t[2]-0.08,0.05,mat.water,a,1.06,b,null,28);w.castShadow=false;
+    box(0.6,0.5,0.6,mat.metal,a+t[2]+0.35,0.25,b);cyl(0.08,0.08,1.6,mat.metal,a+t[2]+0.35,1.1,b,null,8);
+    const d=cyl(t[2]+0.9,t[2]+0.9,0.15,mat.deck,a,0.07,b,null,28);d.castShadow=false;}
+  else{cyl(t[2],t[2],1.0,mat.woodPlain,a,0.5,b,null,24);const w=cyl(t[2]-0.07,t[2]-0.07,0.05,mat.cold,a,0.98,b,null,24);w.castShadow=false;}});
+
+// 1 dining hall
+{const r=B.dining;const {g}=barn(r,3.4,2.6,mat.wood);
+  box(9,2.2,0.06,mat.glass,0,1.65,4.03,g);box(9,2.2,0.06,mat.glass,0,1.65,-4.03,g);
+  const [a,b]=P(33.5,50);box(3,0.2,8,mat.deck,a,0.35,b);
+  cyl(0.25,0.25,1.6,mat.metal,-4,6.6,-1.5,g,10);}
+// 4 shared WC near yurts
+{const g=grp(44.5,30.5);box(4,2.7,3,mat.wood,0,1.35+0.2,0,g);box(4.6,0.15,3.6,mat.roof,0,2.95,0,g);box(0.9,2,0.06,mat.metal,-1.2,1.2,1.53,g);box(0.9,2,0.06,mat.metal,0.2,1.2,1.53,g);}
+// 10 shala: open practice pavilion
+{const r=B.shala;const g=grp((r[0]+r[2])/2,(r[1]+r[3])/2);box(12,0.45,10,mat.deck,0,0.22,0,g);
+  [[-5.6,-4.6],[0,-4.6],[5.6,-4.6],[-5.6,4.6],[0,4.6],[5.6,4.6]].forEach(p=>cyl(0.14,0.14,3.4,mat.woodPlain,p[0],2.15,p[1],g,10));
+  [-1,1].forEach(s=>{const rf=box(13.2,0.2,6.2,mat.roof,0,4.4,s*2.7,g);rf.rotation.x=s*0.3;});
+  for(let i=0;i<4;i++)for(let j=0;j<3;j++)box(1.8,0.03,0.7,mat.fabric,-4.2+i*2.8,0.46,-2.5+j*2.5,g);}
+// 11 labyrinth
+{const [a,b]=P(SITE.labyrinth[0],SITE.labyrinth[1]);const d=cyl(6.3,6.3,0.04,mat.gravel,a,0.03,b,null,48);d.castShadow=false;
+  [6,4.5,3,1.5].forEach((rr,i)=>{const t=new THREE.Mesh(new THREE.TorusGeometry(rr,0.12,6,48,Math.PI*2-0.5),mat.stone);t.rotation.x=Math.PI/2;t.rotation.z=i*1.3;t.position.set(a,0.08,b);t.castShadow=true;scene.add(t);});}
+// 12 trail benches
+SITE.benches.forEach(p=>{const g=grp(p[0],p[1]);box(1.8,0.08,0.45,mat.woodPlain,0,0.45,0,g);box(0.1,0.42,0.4,mat.woodPlain,-0.8,0.21,0,g);box(0.1,0.42,0.4,mat.woodPlain,0.8,0.21,0,g);});
+// 14 hammocks
+SITE.hammocks.forEach(h=>{const [a,b]=P(h[0],h[1]),[c,d]=P(h[2],h[3]);cyl(0.12,0.12,2,mat.woodPlain,a,1,b,null,8);cyl(0.12,0.12,2,mat.woodPlain,c,1,d,null,8);
+  const len=Math.hypot(c-a,d-b);const o=box(0.9,0.06,len-0.6,mat.fabric,(a+c)/2,0.9,(b+d)/2);o.rotation.y=-Math.atan2(d-b,c-a)+Math.PI/2;});
+// 15 garden + greenhouse
+{const r=B.garden;flat(r,mat.soil,0.03);for(let k=0;k<6;k++){const [a,b]=P(51.4+k*1.2,54);box(0.8,0.35,11,mat.woodPlain,a,0.18,b);box(0.7,0.12,10.8,mat.crop,a,0.4,b);}
+  const gh=B.greenhouse;const [a,b]=P((gh[0]+gh[2])/2,(gh[1]+gh[3])/2);const gg=new THREE.Group();gg.position.set(a,0,b);scene.add(gg);
+  box(4,2.4,8,mat.ghouse,0,1.2,0,gg).castShadow=false;const rf=new THREE.Mesh(new THREE.CylinderGeometry(2,2,8,16,1,true,0,Math.PI),mat.ghouse);rf.rotation.z=Math.PI/2;rf.rotation.y=Math.PI/2;rf.position.y=2.4;gg.add(rf);}
+// 16 event lawn + stage
+{const s=B.stage;const g=grp((s[0]+s[2])/2,(s[1]+s[3])/2);box(8,0.8,5,mat.deck,0,0.4,0,g);
+  [[-3.8,-2.3],[3.8,-2.3]].forEach(p=>cyl(0.1,0.1,4.2,mat.metal,p[0],2.9,p[1],g,8));box(8,0.15,0.15,mat.metal,0,5,-2.3,g);box(7.6,3.2,0.05,mat.white,0,2.8,-2.4,g);
+  const ev=B.event;[[101,-1],[123,-1],[101,-22],[123,-22]].forEach(p=>{const [a,b]=P(p[0],p[1]);cyl(0.08,0.08,4,mat.metal,a,2,b,null,8);});}
+// Sports zone — two adjacent padel courts, then mini football.
+{const blue=M({color:0x287da8}), turf=M({color:0x43894b});
+ const mesh=new THREE.MeshBasicMaterial({color:0x42606a,wireframe:true,transparent:true,opacity:.35});
+ const glass=new THREE.MeshStandardMaterial({color:0xaedce5,transparent:true,opacity:.19,depthWrite:false,side:THREE.DoubleSide});
+ function rail(g,w,h,d,x,y,z){return box(w,h,d,mat.metal,x,y,z,g);}
+ function panel(g,w,h,x,z,rot,material){const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h,Math.ceil(w/0.55),Math.ceil(h/0.55)),material);m.position.set(x,h/2+.1,z);m.rotation.y=rot;g.add(m);}
+ function pitchLine(g,w,d,x,z){const o=box(w,.025,d,mat.white,x,.13,z,g);o.castShadow=false;}
+ [B.padel1,B.padel2].forEach(r=>{const g=grp((r[0]+r[2])/2,(r[1]+r[3])/2);box(10,.12,20,blue,0,.06,0,g);
+  [-5,5].forEach(x=>{pitchLine(g,.09,20,x*.98,0);rail(g,.08,.08,20,x,3.1,0);for(let z=-10;z<=10;z+=2.5)rail(g,.09,3.1,.09,x,1.55,z);panel(g,20,3,x,0,Math.PI/2,mesh);});
+  [-10,10].forEach(z=>{pitchLine(g,10,.09,0,z*.99);rail(g,10,.08,.08,0,3.1,z);panel(g,10,3,0,z,0,glass);});
+  [-6.95,6.95].forEach(z=>pitchLine(g,10,.08,0,z));pitchLine(g,.08,14,0,0);
+  panel(g,10,.9,0,0,0,mesh);rail(g,10,.06,.05,0,1.02,0);[-5,5].forEach(x=>rail(g,.08,1.05,.08,x,.53,0));
+ });
+ const r=B.football,w=r[2]-r[0],d=r[3]-r[1],g=grp((r[0]+r[2])/2,(r[1]+r[3])/2);box(w,.12,d,turf,0,.06,0,g);
+ [-1,1].forEach(k=>{pitchLine(g,.1,d-1,k*(w/2-.5),0);pitchLine(g,w-1,.1,0,k*(d/2-.5));
+ const z=k*(d/2-.5);pitchLine(g,9,.1,0,z-k*5);[-4.5,4.5].forEach(x=>pitchLine(g,.1,5,x,z-k*2.5));
+ [-1.5,1.5].forEach(x=>box(.1,2,.1,mat.white,x,1.1,z,g));box(3.1,.1,.1,mat.white,0,2.1,z,g);panel(g,3,2,0,z+k*.8,0,mesh);
+ });pitchLine(g,w-1,.1,0,0);const ring=new THREE.Mesh(new THREE.RingGeometry(2.9,3,48),new THREE.MeshBasicMaterial({color:0xffffff,side:THREE.DoubleSide}));ring.rotation.x=-Math.PI/2;ring.position.y=.15;g.add(ring);
+}
+// 17 hedge
+{const h=B.hedge;const n=Math.floor((h[3]-h[1])/1.2);const g=new THREE.BoxGeometry(2.6,2.4,1.5);const im=new THREE.InstancedMesh(g,mat.hedge,n);const m4=new THREE.Matrix4();
+  for(let i=0;i<n;i++){const [a,b]=P(141.5,h[1]+i*1.2+0.6);m4.makeTranslation(a,1.2,b);im.setMatrixAt(i,m4);}im.castShadow=true;scene.add(im);}
+
+// fire plaza
+const [fx,fz]=P(40,50);
+{const d=cyl(5,5,0.04,mat.gravel,fx,0.03,fz,null,48);d.castShadow=false;
+ const ring=new THREE.Mesh(new THREE.TorusGeometry(1,0.18,8,24),mat.stone);ring.rotation.x=Math.PI/2;ring.position.set(fx,0.18,fz);ring.castShadow=true;scene.add(ring);
+ for(let i=0;i<8;i++){const t=i/8*Math.PI*2;const g=new THREE.Group();g.position.set(fx+Math.cos(t)*3.3,0,fz+Math.sin(t)*3.3);g.rotation.y=-t+Math.PI/2;scene.add(g);
+   box(2.4,0.08,0.45,mat.woodPlain,0,0.45,0,g);box(0.1,0.42,0.4,mat.woodPlain,-1,0.21,0,g);box(0.1,0.42,0.4,mat.woodPlain,1,0.21,0,g);}}
+const flames=new THREE.Group();flames.position.set(fx,0.2,fz);scene.add(flames);
+for(let i=0;i<5;i++){const f=new THREE.Mesh(new THREE.ConeGeometry(0.25,1,8),mat.fire);f.position.set((Math.random()-0.5)*0.6,0.5,(Math.random()-0.5)*0.6);flames.add(f);}
+const fireLight=new THREE.PointLight(0xFF8A3D,0,18,2);fireLight.position.set(fx,1.2,fz);scene.add(fireLight);
+
+// ---------- service zone ----------
+// 2 reception + laundry
+{const r=B.reception;const g=grp((r[0]+r[2])/2,(r[1]+r[3])/2);box(14.2,0.4,6.2,mat.concrete,0,0.2,0,g);box(14,3.2,6,mat.wood,0,2,0,g);box(14.8,0.25,6.8,mat.roof,0,3.72,0,g);
+  box(5,2.2,0.06,mat.glass,-3,1.7,-3.03,g);box(1.2,2.2,0.06,mat.glass,5.5,1.5,3.03,g);box(0.06,1.2,3,mat.glass,7.03,2.2,0,g);}
+// 3 staff houses
+[B.staff1,B.staff2].forEach(r=>{const {g}=barn(r,2.7,1.6,mat.wood);});
+// 5 woodshed
+{const r=B.wood;const g=grp((r[0]+r[2])/2,(r[1]+r[3])/2);[[-3.8,-1.3],[3.8,-1.3],[-3.8,1.3],[3.8,1.3],[0,-1.3],[0,1.3]].forEach(p=>cyl(0.08,0.08,2.6,mat.woodPlain,p[0],1.3,p[1],g,8));
+  const rf=box(8.6,0.15,3.6,mat.roof,0,2.7,0,g);rf.rotation.x=0.12;box(7.4,1.8,2.2,mat.logs,0,0.9,-0.1,g);}
+// 6 store / workshop
+{const r=B.store;const g=grp((r[0]+r[2])/2,(r[1]+r[3])/2);box(6,2.8,5,mat.grey,0,1.4,0,g);box(6.4,0.15,5.4,mat.roof,0,2.88,0,g);box(2.4,2.2,0.06,mat.metal,0,1.1,-2.53,g);}
+// 7 trash
+{const [a,b]=P(28,85.8);box(4.4,0.1,3.8,mat.concrete,a,0.05,b);[-1.3,0,1.3].forEach(o=>box(1.1,1.3,1.2,mat.trash,a+o,0.75,b+0.4));}
+// 8 generator
+{const [a,b]=P(29.5,68.75);box(3,1.6,1.4,mat.grey,a,0.8,b);cyl(0.08,0.08,0.8,mat.metal,a+1,2,b,null,8);}
+// 9 fire reservoir hatches + sign
+{[[18,84],[22,84]].forEach(p=>{const [a,b]=P(p[0],p[1]);cyl(0.7,0.7,0.3,mat.concrete,a,0.15,b,null,18);cyl(0.35,0.35,0.1,mat.red,a,0.34,b,null,16);});
+  const [a,b]=P(24.5,87.5);cyl(0.05,0.05,2,mat.metal,a,1,b,null,6);box(0.6,0.6,0.05,mat.red,a,2,b);}
+// 19 barrier
+{const [a,b]=P(37.5,100);box(0.4,1.1,0.4,mat.white,a,0.55,b);const arm=box(5,0.1,0.1,mat.red,a+2.6,1.0,b);}
+// 20 mast
+{const [a,b]=P(34,82);cyl(0.1,0.16,12,mat.metal,a,6,b,null,8);box(0.3,0.9,0.15,mat.white,a+0.2,11.4,b);box(0.15,0.9,0.3,mat.white,a,11.4,b+0.2);}
+// EV chargers
+SITE.ev.forEach(e=>{const [a,b]=P(e[0],e[1]);box(0.35,1.4,0.25,mat.green,a,0.7,b);});
+// cameras
+SITE.cameras.forEach(c=>{const [a,b]=P(c[0],c[1]);cyl(0.05,0.05,3,mat.metal,a,1.5,b,null,6);box(0.35,0.18,0.18,mat.white,a+0.15,3,b);});
+
+// owner's house
+{const g=grp(182,27);box(12.2,0.5,10.2,mat.concrete,0,0.25,0,g);
+ const sh=new THREE.Shape();sh.moveTo(-5,0);sh.lineTo(5,0);sh.lineTo(5,3.1);sh.lineTo(0,6.6);sh.lineTo(-5,3.1);sh.lineTo(-5,0);
+ const eg=new THREE.ExtrudeGeometry(sh,{depth:12,bevelEnabled:false});eg.translate(0,0,-6);
+ const body=new THREE.Mesh(eg,mat.home);body.rotation.y=Math.PI/2;body.position.y=0.5;body.castShadow=true;body.receiveShadow=true;g.add(body);
+ const ang=Math.atan2(3.5,5),len=Math.hypot(5,3.5)+0.7;
+ [-1,1].forEach(s=>{const r=box(12.8,0.22,len,mat.roof,0,0.5+3.1+1.75+0.12,s*2.45,g);r.rotation.x=s*ang;});
+ box(8,2.4,0.06,mat.glass,-0.5,0.5+1.45,5.03,g);box(2.2,2.6,0.06,mat.glass,0,0.5+3.6,5.03,g);
+ box(0.06,1.4,2.4,mat.glass,6.03,2.2,-1,g);box(0.06,1.4,2.4,mat.glass,-6.03,2.2,1.5,g);
+ cyl(0.3,0.3,2.2,mat.metal,-3,6.4,-1.5,g,10);
+ box(14,0.2,4,mat.deck,0,0.4,7,g);
+ for(let i=-7;i<=7;i+=1.75){cyl(0.04,0.04,1,mat.woodPlain,i,1,8.95,g,6);}
+ box(14,0.06,0.08,mat.woodPlain,0,1.48,8.95,g);box(2,0.15,0.8,mat.deck,7.6,0.2,6.4,g);
+ box(0.16,0.16,0.08,mat.lamp,-3,2.6,5.1,g);box(0.16,0.16,0.08,mat.lamp,3,2.6,5.1,g);
+ box(2,0.06,0.9,mat.woodPlain,-3.5,1.25,7,g);box(1.8,0.75,0.06,mat.woodPlain,-3.5,0.88,7,g);
+ box(1.8,0.4,0.8,mat.dark,2.5,0.7,7.2,g);box(1.8,0.6,0.2,mat.dark,2.5,0.9,6.85,g);}
+
+// ---------- engineering objects ----------
+[[40,-10],[180,-6]].forEach(p=>{const [a,b]=P(p[0],p[1]);cyl(0.8,0.8,0.25,mat.concrete,a,0.12,b,null,20);cyl(0.35,0.35,0.12,mat.metal,a,0.3,b,null,16);});
+{const [a,b]=P(46,-10);box(4,2.6,3,mat.grey,a,1.3,b);box(4.4,0.15,3.4,mat.roof,a,2.68,b);box(0.9,2,0.05,mat.metal,a-1,1.0,b+1.52);}
+SITE.los.forEach(s=>{const [a,b]=P(s[0],s[1]);cyl(1.2,1.2,0.35,mat.green,a,0.17,b,null,28);cyl(0.45,0.45,0.12,mat.green,a,0.4,b,null,20);box(0.6,0.5,0.4,mat.green,a+1.5,0.25,b-0.9);});
+SITE.drains.forEach(p=>{const [a,b]=P(p[0],p[1]);cyl(0.6,0.6,0.15,mat.concrete,a,0.07,b,null,16);});
+{const [a,b]=P(34,68.75);box(1.4,1.7,0.5,mat.vru,a,0.85,b);box(1.6,0.08,0.7,mat.roof,a,1.74,b);}
+const poles=[[36,140],[36,122],[36,97],[36,72]];
+poles.forEach(p=>{const [a,b]=P(p[0],p[1]);cyl(0.13,0.17,9,mat.concrete,a,4.5,b,null,10);box(1.6,0.1,0.1,mat.metal,a,8.6,b);});
+{const lm=new THREE.LineBasicMaterial({color:0x2A2A2A});[-0.7,0,0.7].forEach(off=>{const pts=poles.map(p=>{const [a,b]=P(p[0],p[1]);return new THREE.Vector3(a+off,8.7,b);});
+ scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts),lm));});}
+[[41.6,35.8],[41.6,17.3],[33.6,-18.6]].forEach(s=>{const [a,b]=P(s[0],s[1]);box(0.9,1.3,0.45,mat.vru,a+0.8,0.65,b);});
+
+// parked cars
+function car(x,y,col,rot){const g=grp(x,y,rot||0);const m=M({color:col,roughness:0.4,metalness:0.3});
+  box(1.8,0.7,4.4,m,0,0.55,0,g);box(1.6,0.55,2.3,m,0,1.17,-0.2,g);box(1.62,0.45,2.0,mat.glass,0,1.18,-0.2,g);
+  [[-0.8,1.4],[0.8,1.4],[-0.8,-1.4],[0.8,-1.4]].forEach(w=>{const t=cyl(0.33,0.33,0.25,mat.metal,w[0],0.33,w[1],g,14);t.rotation.z=Math.PI/2;});}
+[[47.75,72.1,0xC8CCD0],[52.75,72.1,0x2B3A4F],[55.25,72.1,0xA33B2E],[62.75,72.1,0xE8E6DF],[50.25,83.5,0x3F4A3A],[57.75,83.5,0x1F1F1F],[65.25,83.5,0x8C96A0],
+ [76.25,72.1,0x6B7A8F],[83.75,83.5,0xD9D4C7],[192.5,41,0x2B3A4F,Math.PI/2]].forEach(c=>car(c[0],c[1],c[2],c[3]));
+
+// ---------- lamps ----------
+const gTex=glowTex();const glows=[];
+function glow(a,b,r){const m=new THREE.MeshBasicMaterial({map:gTex,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0});
+  const o=new THREE.Mesh(new THREE.PlaneGeometry(r*2,r*2),m);o.rotation.x=-Math.PI/2;o.position.set(a,0.12,b);o.userData.glow=true;scene.add(o);glows.push(m);}
+SITE.lights().forEach(p=>{const [a,b]=P(p[0],p[1]);
+  if(p[2]==='p'){cyl(0.07,0.09,4,mat.metal,a,2,b,null,8);box(0.5,0.12,0.3,mat.lamp,a,4,b);glow(a,b,8);}
+  else if(p[2]==='g'){cyl(0.1,0.1,1.6,mat.metal,a,0.8,b,null,8);box(0.3,0.3,0.3,mat.lamp,a,1.7,b);glow(a,b,4);}
+  else if(p[2]==='w'){glow(a,b,3);}
+  else{const h=p[2]==='f'?0.45:0.75;cyl(0.06,0.06,h,mat.metal,a,h/2,b,null,8);cyl(0.09,0.09,0.12,mat.lamp,a,h+0.05,b,null,10);glow(a,b,p[2]==='f'?2.5:3.4);}});
+
+// ---------- underground networks (layers) ----------
+const layerGroups={elec:new THREE.Group(),water:new THREE.Group(),sewer:new THREE.Group()};
+Object.values(layerGroups).forEach(g=>{g.visible=false;scene.add(g);});
+const lineMat={elec:new THREE.MeshBasicMaterial({color:0xFF6A1A}),water:new THREE.MeshBasicMaterial({color:0x2E8BFF}),sewer:new THREE.MeshBasicMaterial({color:0x8B4A1A})};
+function ribbon(pts,key,w,y){for(let i=0;i<pts.length-1;i++){const [x0,y0]=pts[i],[x1,y1]=pts[i+1];const [a,b]=P((x0+x1)/2,(y0+y1)/2);
+  const o=new THREE.Mesh(new THREE.BoxGeometry(Math.abs(x1-x0)+w,0.06,Math.abs(y1-y0)+w),lineMat[key]);o.position.set(a,y,b);layerGroups[key].add(o);}}
+SITE.elec.forEach(p=>ribbon(p,'elec',0.45,0.16));
+SITE.water.forEach(p=>ribbon(p,'water',0.45,0.15));
+SITE.sewer.concat(SITE.outfall).forEach(p=>ribbon(p,'sewer',0.6,0.14));
+{const ml=new THREE.MeshBasicMaterial({color:0xFFFFFF});SITE.manholes.forEach(m=>{const [a,b]=P(m[0],m[1]);const o=new THREE.Mesh(new THREE.CylinderGeometry(0.55,0.55,0.1,16),ml);o.position.set(a,0.2,b);layerGroups.sewer.add(o);
+  const r=new THREE.Mesh(new THREE.TorusGeometry(0.55,0.08,6,20),lineMat.sewer);r.rotation.x=Math.PI/2;r.position.set(a,0.25,b);layerGroups.sewer.add(r);});
+ [[40,-10],[180,-6]].forEach(w=>{const [a,b]=P(w[0],w[1]);const r=new THREE.Mesh(new THREE.RingGeometry(49.6,50,128),new THREE.MeshBasicMaterial({color:0x2E8BFF,transparent:true,opacity:0.8,side:THREE.DoubleSide}));
+   r.rotation.x=-Math.PI/2;r.position.set(a,0.18,b);layerGroups.sewer.add(r);});
+ const rv=B.reservoir;const [ra,rb]=P((rv[0]+rv[2])/2,(rv[1]+rv[3])/2);const tank=new THREE.Mesh(new THREE.BoxGeometry(rv[2]-rv[0],0.08,rv[3]-rv[1]),new THREE.MeshBasicMaterial({color:0x2E8BFF,transparent:true,opacity:0.5}));tank.position.set(ra,0.12,rb);layerGroups.water.add(tank);}
+
+// ---------- trees (instanced) ----------
+let seed=7;const rnd=()=>{seed|=0;seed=seed+0x6D2B79F5|0;let t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};
+const inner=[[-3,4],[-4,16],[-4,25],[-4,26.5],[-4,35],[84,4],[84,14.5],[84,22.5],[83,34],[-3,62],[83,62],[19.6,61.5],[56.7,44],[66,63],[22,-12],[58,-12],[-4,-10],[84,-10],
+  [-4,-30],[84,-30],[18,-32],[33,-32],[47,-32],[62,-32],[170,8],[172,44],[204,14],[205,30]];
+const treePts=inner.map(p=>{const [a,b]=P(p[0],p[1]);return [a,b,0.8+rnd()*0.3];});
+const blocks=[[-12,-40,92,70],[35,64,45,145],[-20,-47,100,96],[166,-14,212,70],[98,-26,126,6],[98,5,126,29],[107,28,136,70],[139,-42,144,88],[-26,46,-18,62],[98,46,106,62],[0,92,18,114],[-10,-66,12,-46],[-14,66,40,90]];
+function nearTrail(x,y){const t=SITE.trail;for(let i=0;i<t.length-1;i++){const ax=t[i][0],ay=t[i][1],vx=t[i+1][0]-ax,vy=t[i+1][1]-ay;
+  const u=Math.max(0,Math.min(1,((x-ax)*vx+(y-ay)*vy)/(vx*vx+vy*vy)));const dx=ax+u*vx-x,dy=ay+u*vy-y;if(dx*dx+dy*dy<9)return true;}return false;}
+let guard=0;while(treePts.length<(mobile?430:1100)&&guard<40000){guard++;const px=-130+rnd()*400,py=-150+rnd()*320;
+  if(blocks.some(b=>px>b[0]-2&&px<b[2]+2&&py>b[1]-2&&py<b[3]+2))continue;if(nearTrail(px,py))continue;const [a,b]=P(px,py);treePts.push([a,b,0.8+rnd()*0.7]);}
+{const n=treePts.length;const tg=new THREE.CylinderGeometry(0.18,0.28,3,6),c1=new THREE.ConeGeometry(2,5,8),c2=new THREE.ConeGeometry(1.4,4,8);
+ const T=new THREE.InstancedMesh(tg,mat.trunk,n),A=new THREE.InstancedMesh(c1,mat.pine,n),Bm=new THREE.InstancedMesh(c2,mat.pine2,n);
+ const m=new THREE.Matrix4(),q=new THREE.Quaternion(),s=new THREE.Vector3(),v=new THREE.Vector3();
+ treePts.forEach((p,i)=>{const k=p[2];s.set(k,k,k);q.setFromAxisAngle(new THREE.Vector3(0,1,0),rnd()*6);
+   v.set(p[0],1.5*k,p[1]);m.compose(v,q,s);T.setMatrixAt(i,m);v.set(p[0],5*k,p[1]);m.compose(v,q,s);A.setMatrixAt(i,m);v.set(p[0],7.6*k,p[1]);m.compose(v,q,s);Bm.setMatrixAt(i,m);});
+ [T,A,Bm].forEach(o=>{o.castShadow=true;scene.add(o);});}
+
+// ---------- lights ----------
+const hemi=new THREE.HemisphereLight(0xDCEBFF,0x5C6B45,0.7);scene.add(hemi);
+const sun=new THREE.DirectionalLight(0xFFF2DA,1.1);sun.target.position.set(60,0,-15);scene.add(sun.target);sun.position.set(10,110,40);sun.castShadow=true;
+sun.shadow.mapSize.set(mobile?1024:2048,mobile?1024:2048);Object.assign(sun.shadow.camera,{left:-150,right:150,top:150,bottom:-150,near:1,far:360});sun.shadow.bias=-0.0006;scene.add(sun);
+function setMode(m){const eve=m==='eve';
+  scene.background=new THREE.Color(eve?0x141B2E:0xBFD8E8);scene.fog=new THREE.Fog(eve?0x141B2E:0xBFD8E8,eve?140:220,eve?460:680);
+  hemi.intensity=eve?0.16:0.7;hemi.color.set(eve?0x8193C9:0xDCEBFF);
+  sun.intensity=eve?0.12:1.1;sun.color.set(eve?0x9DB0FF:0xFFF2DA);
+  glassMats.forEach(g=>g.emissiveIntensity=eve?0.9:0);mat.lamp.emissiveIntensity=eve?2.4:0;
+  glows.forEach(g=>g.opacity=eve?0.95:0);fireLight.intensity=eve?2.4:0;
+  document.querySelectorAll('#modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.mode===m));}
+
+// ---------- labels ----------
+const labels=[];
+function label(text,x,y,h,cls){const el=document.createElement('div');el.className='lbl'+(cls?' '+cls:'');el.textContent=text;document.body.appendChild(el);const [a,b]=P(x,y);labels.push({el,v:new THREE.Vector3(a,h,b)});}
+SITE.houses.forEach(h=>{const [x,y]=[h[0],h[1]];label('Домик '+h[3].slice(1),x,y,3.8);});
+label('Баня 1',8,12,3.9);label('Баня 2',72,12,3.9);label('Юрта 1',31,23,5.6,'big');label('Юрта 2',49,23,5.6,'big');
+label('Костровая площадка',40,50,2.6,'big');label('Трапезная',26,50,7.2,'big');label('Шала',70,-8,5.4,'big');label('Лабиринт',12,-6,1.2,'big');
+label('Тропа тишины',57,-66,1.2,'big');label('Огород и теплица',56.5,54,3.4);label('Поляна для мероприятий',112,-10,1.5,'big');label('Падел 1',106,17,3.5,'big');label('Падел 2',118,17,3.5,'big');label('Мини-футбол',121.5,49,2.8,'big');label('Санузел',44.5,30.5,3.3);
+label('Чан и купель',9.8,4.8,1.8);label('Чан и купель',70.2,4.8,1.8);label('Гамаки',-4,25,2.4);
+label('Ресепшн · прачечная',23,75,4.3,'serv');label('Персонал',-5,71,4.6,'serv');label('Персонал',-5,85,4.6,'serv');label('Дровяник',8,70.5,3,'serv');label('Склад',7,84.5,3.2,'serv');
+label('Мусор',28,85.8,1.7,'serv');label('Пожарный резервуар',20,84,1.2,'serv');label('Шлагбаум',40,100,1.6,'serv');label('Мачта 4G',34,82,12.3,'serv');
+label('Парковка · 18',56.5,77.8,2.4,'big');label('Доп. парковка · 14',81.5,77.8,2.4,'big');label('Живая изгородь',141.5,20,3);label('Мой дом · 100 м²',182,27,7.6,'big');
+SITE.los.forEach(s=>label(s[2],s[0],s[1],1.3,'tech'));
+label('Скважина',40,-10,1.3,'tech');label('Техблок',46,-10,3.1,'tech');label('Скважина дома',180,-6,1.3,'tech');label('ВРУ и генератор',31.5,68.75,2.2,'tech');
+let showLabels=true;const vtmp=new THREE.Vector3();
+function updateLabels(){const w=host.clientWidth,h=host.clientHeight;labels.forEach(l=>{vtmp.copy(l.v).project(camera);
+  const dist=camera.position.distanceTo(l.v);
+  const vis=showLabels&&vtmp.z<1&&Math.abs(vtmp.x)<1.1&&Math.abs(vtmp.y)<1.1&&dist<260;l.el.hidden=!vis;
+  if(vis)l.el.style.transform=`translate(${(vtmp.x*0.5+0.5)*w}px,${(-vtmp.y*0.5+0.5)*h}px) translate(-50%,-100%)`;});}
+
+// ---------- views ----------
+const [hx,hz]=P(182,27),[sx,sz]=P(70,-8);
+const views={over:{p:[20,170,190],t:[45,0,-15]},top:{p:[52,380,-24],t:[52,0,-25]},gate:{p:[0,1.8,56],t:[0,2.2,10]},
+  fire:{p:[fx+6,2.2,fz+7],t:[0,2,-8]},north:{p:[sx-30,24,sz+30],t:[sx-12,0,sz-30]},sports:{p:[54,75,63],t:[76,0,-1]},home:{p:[hx-20,7,hz+26],t:[hx,2.5,hz]}};
+let tween=null;
+function goView(k,instant){const v=views[k];const to={p:new THREE.Vector3(...v.p),t:new THREE.Vector3(...v.t)};
+  document.querySelectorAll('#views button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.view===k));
+  const reduce=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(instant||reduce){camera.position.copy(to.p);controls.target.copy(to.t);controls.update();return;}
+  tween={fp:camera.position.clone(),ft:controls.target.clone(),to,t0:performance.now(),d:1400};}
+document.querySelectorAll('#views button').forEach(b=>b.addEventListener('click',()=>goView(b.dataset.view)));
+document.querySelectorAll('#modes button').forEach(b=>b.addEventListener('click',()=>setMode(b.dataset.mode)));
+document.querySelectorAll('#layers button').forEach(b=>b.addEventListener('click',()=>{const g=layerGroups[b.dataset.layer];g.visible=!g.visible;b.setAttribute('aria-pressed',g.visible);}));
+document.getElementById('t-lbl').addEventListener('click',e=>{showLabels=!showLabels;e.currentTarget.setAttribute('aria-pressed',showLabels);});
+
+// zoom toward the mouse pointer (wheel); pinch on touch stays with OrbitControls
+const ray=new THREE.Raycaster(),ndc=new THREE.Vector2(),groundPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0),hit=new THREE.Vector3();
+host.addEventListener('wheel',e=>{e.preventDefault();e.stopPropagation();tween=null;
+  const r=renderer.domElement.getBoundingClientRect();ndc.set(((e.clientX-r.left)/r.width)*2-1,-((e.clientY-r.top)/r.height)*2+1);
+  ray.setFromCamera(ndc,camera);
+  const objs=ray.intersectObjects(scene.children,true);
+  let pt=null;for(const o of objs){if(o.object!==ground&&o.object.visible&&o.distance>0.5&&!o.object.userData.glow){pt=o.point;break;}}
+  if(!pt){pt=ray.ray.intersectPlane(groundPlane,hit)?hit.clone():controls.target.clone();}
+  const f=Math.exp(Math.max(-60,Math.min(60,e.deltaY))*0.0035);
+  const camN=pt.clone().add(camera.position.clone().sub(pt).multiplyScalar(f));
+  const tgtN=pt.clone().add(controls.target.clone().sub(pt).multiplyScalar(f));
+  tgtN.y=Math.max(0,tgtN.y);
+  const d=camN.distanceTo(tgtN);if(d<controls.minDistance||d>controls.maxDistance||camN.y<0.6)return;
+  camera.position.copy(camN);controls.target.copy(tgtN);
+},{passive:false,capture:true});
+
+function resize(){const w=host.clientWidth,h=host.clientHeight;renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();}
+window.addEventListener('resize',resize);
+setMode('day');resize();goView('over',true);
+
+function loop(now){requestAnimationFrame(loop);
+  if(tween){let k=Math.min(1,(now-tween.t0)/tween.d);k=k<.5?2*k*k:1-Math.pow(-2*k+2,2)/2;
+    camera.position.lerpVectors(tween.fp,tween.to.p,k);controls.target.lerpVectors(tween.ft,tween.to.t,k);if(k>=1)tween=null;}
+  flames.children.forEach((f,i)=>{const s=0.8+0.35*Math.sin(now*0.008+i*1.7);f.scale.set(1,s,1);f.position.y=0.5*s;});
+  if(fireLight.intensity>0)fireLight.intensity=2.2+0.4*Math.sin(now*0.013);
+  controls.update();renderer.render(scene,camera);updateLabels();
+   const fallbackEl=document.getElementById('fallback');
+   if(fallbackEl&&!fallbackEl.hidden){fallbackEl.hidden=true;document.body.classList.add('three-ready');}
+  }
+requestAnimationFrame(loop);
+})();
+</script>
+
+</body>
+</html>
